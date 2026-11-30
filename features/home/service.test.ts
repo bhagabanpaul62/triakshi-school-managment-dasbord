@@ -6,7 +6,7 @@ import type { Ctx } from "@smw/feature-kit";
 import { publishNow } from "@smw/feature-announcements/quick";
 import { FeedService } from "@smw/feature-announcements/service";
 import { StudentAttendanceService } from "@smw/feature-attendance/service";
-import { attendanceHolidays } from "@smw/feature-attendance/schema";
+import { attendanceHolidays, studentAttendance } from "@smw/feature-attendance/schema";
 import { addDays as addDay, isSunday, todayIST } from "@smw/feature-attendance/stats";
 import { buildSchoolData, type Fixture } from "@smw/feature-attendance/test-fixture";
 import { academicYears, sections, terms } from "@smw/feature-academics/schema";
@@ -125,6 +125,9 @@ describe("admin panels", () => {
     const T = todayIST(), att = new StudentAttendanceService(a.as.admin);
     // Four earlier same weekdays: 100%, 100%, 75%, 75% present = 87.5% on average; today 4 of 4 marked, one absent = 75%.
     const back = (k: number) => addDay(T, -7 * k);
+    // Earlier tests leave closures in November; on dates where one lands on a day marked here, marking is refused.
+    const days = [T, back(1), back(2), back(3), back(4)];
+    await withSchool(a.id, (tx) => tx.delete(attendanceHolidays).where(sql`${attendanceHolidays.date} in ${days}`));
     for (const [k, absent] of [[1, []], [2, []], [3, [fx.kids[1]!]], [4, [fx.kids[2]!]]] as [number, string[]][]) await mark(att, back(k), fx.own, fx.kids, absent);
     await mark(att, T, fx.own, fx.kids, [fx.kids[3]!]);
     const month = T.slice(0, 7), dd = Number(T.slice(8, 10)), lastStart = addDay(`${month}-01`, -1).slice(0, 7);
@@ -235,6 +238,8 @@ describe("a school with no students", () => {
 describe("teacher panels", () => {
   it("lists the sections they are class teacher of and flips to marked", async () => {
     const day = () => new Date("2026-11-09T10:00:00+05:30");
+    // H4 marks the four weeks before the real today, which can include this day; start it unmarked.
+    await withSchool(a.id, (tx) => tx.delete(studentAttendance).where(sql`${studentAttendance.sectionId} = ${fx.own} and ${studentAttendance.date} = '2026-11-09'`));
     const t = new HomeService(a.as.teacher, day);
     const [row] = (await get(t, "to-mark")).rows;
     expect(row).toMatchObject({ id: fx.own, label: "Class 5-A", marked: false });
